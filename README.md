@@ -120,6 +120,8 @@ you can then import it in your application:
 
 `import svgCanvas from '@svgedit/svgcanvas'`
 
+To show two independent drawings on one page, see [Showing two drawings at once](docs/tutorials/CanvasAPI.md#showing-two-drawings-at-once).
+
 ## Supported browsers
 
 Development and Continuous Integration are done with a **Chrome** environment. Recent versions of Chrome, FireFox, and Safari are supported (in the meaning that we will try to fix bugs for these browsers).
