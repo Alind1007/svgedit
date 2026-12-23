@@ -2,6 +2,7 @@
 
 ## Unreleased
 - Fix: show the final stroke width while resizing a rectangle with unequal horizontal and vertical SVG scales.
+- Fix: keep the path editor's selection outline on smooth cubic curves.
 - Fix: keep the fill, stroke and font that shapes inherit from a group when ungrouping it.
 - Fix (polystar): keep a polygon in place when its number of sides changes, and undo the change in one step.
 - Fix: save the right drawing when several SVG canvases share a page.
@@ -18,7 +19,9 @@
 - Fix: keep nested SVG artwork in symbols when saving or viewing SVG source.
 - Fix: undo and redo bring back gradients, blurs and imported drawings that saving had removed while they were not in use.
 - Fix: include translations in bounding boxes when a rotation is also present.
+- Feature: move selected objects in SVG document units independently of zoom and grid snapping.
 - Feature: move objects forward or backward one row in the Layers panel.
+- Fix: drag-select the shapes inside the selection box when editing a transformed group.
 - Fix: make resize grips follow the pointer for untransformed shapes inside axis-aligned, positively scaled groups.
 - Fix: keep the shape of paths with arcs, horizontal, vertical or relative segments when they are resized or take over a group's transform.
 - Fix: keep group contents intact when pressing Shift+Tab from the group label.

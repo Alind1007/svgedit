@@ -131,6 +131,40 @@ test.describe('Group transform preservation', () => {
     expect(groupTransform).not.toContain('translate')
   })
 
+  test('an important inline matrix keeps the group editable', async ({ page }) => {
+    await page.evaluate(() => {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480">
+        <style>#other, .icon { transform: scale(2) }</style>
+        <g style="transform:matrix(0.8,0.6,-0.6,0.8,60,50) !important">
+          <rect id="plate" width="80" height="40" fill="red"/>
+        </g>
+      </svg>`
+      window.svgEditor.loadSvgString(svg, { resetDocument: true })
+      const canvas = window.svgEditor.svgCanvas
+      canvas.selectOnly([canvas.getSvgContent().getElementById('plate').parentNode])
+    })
+    const plate = page.locator('#plate')
+    const before = await plate.boundingBox()
+    expect(before.width).toBeCloseTo(88)
+    expect(before.height).toBeCloseTo(80)
+
+    await page.keyboard.press('ArrowRight')
+    const moved = await plate.boundingBox()
+    expect.soft(moved.x - before.x).toBeCloseTo(10)
+    expect.soft(moved.y).toBeCloseTo(before.y)
+
+    await page.locator('#angle').evaluate(el => {
+      const input = el.shadowRoot.querySelector('elix-number-spin-box')
+      input.value = '90'
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    const rotated = await plate.boundingBox()
+    expect(rotated.width).toBeCloseTo(before.height)
+    expect(rotated.height).toBeCloseTo(before.width)
+    expect(rotated.x + rotated.width / 2).toBeCloseTo(moved.x + moved.width / 2)
+    expect(rotated.y + rotated.height / 2).toBeCloseTo(moved.y + moved.height / 2)
+  })
+
   test('rotation followed by movement preserves both transforms', async ({ page }) => {
     await setSvgSource(page, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480">
       <g id="testGroup" transform="translate(200,150)">
@@ -375,3 +409,50 @@ test.describe('Group transform preservation', () => {
     }
   })
 })
+
+for (const [transform, zoom] of [['translate(160 0)', 1], ['translate(100 20) scale(1.5)', 1.25]]) {
+  test(`drag selection matches a click inside a group with ${transform}`, async ({ page }) => {
+    await visitAndApproveStorage(page)
+    await setSvgSource(page, `<svg width="640" height="480" xmlns="http://www.w3.org/2000/svg">
+      <g class="layer"><title>Shapes</title>
+        <g id="pair" transform="${transform}">
+          <rect id="target" x="40" y="80" width="60" height="60" fill="red"/>
+          <rect id="other" x="200" y="80" width="60" height="60" fill="blue"/>
+        </g>
+      </g>
+    </svg>`)
+    await page.evaluate(zoom => {
+      window.svgEditor.svgCanvas.setZoom(zoom)
+      window.svgEditor.updateCanvas(true)
+    }, zoom)
+    const target = page.locator('#target')
+    await target.dblclick()
+    await expect(page.locator('#cur_context_panel')).toContainText('pair')
+    const selected = () => page.evaluate(() =>
+      window.svgEditor.svgCanvas.getSelectedElements().map(el => el.id))
+    await target.click()
+    expect(await selected()).toEqual(['target'])
+    const outline = page.locator('[id^="selectedBox"]:visible')
+    await expect(outline).toHaveCount(1)
+    const clickBox = await outline.boundingBox()
+
+    const drag = async (x, y, width, height, expected) => {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + width, y + height, { steps: 4 })
+      expect(await selected()).toEqual(expected)
+      await page.mouse.up()
+      expect(await selected()).toEqual(expected)
+    }
+    const { x, y, width, height } = await target.boundingBox()
+    // The blue rectangle's local bounds overlap the red one's drawing bounds.
+    await drag(x - 15, y - 15, width + 30, height + 30, ['target'])
+    await expect(outline).toHaveCount(1)
+    expect(await outline.boundingBox()).toEqual(clickBox)
+
+    await drag(x + width + 20, y, 25, 25, [])
+    await expect(outline).toHaveCount(0)
+    await drag(x + width + 15, y + height + 15, -width - 30, -height - 30, ['target'])
+    expect(await outline.boundingBox()).toEqual(clickBox)
+  })
+}
