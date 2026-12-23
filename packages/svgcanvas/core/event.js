@@ -42,6 +42,17 @@ const getGroupResizeScale = (canvas, target) => {
   return m.a > 0 && m.d > 0 && Math.abs(m.b) <= NEAR_ZERO * m.a && Math.abs(m.c) <= NEAR_ZERO * m.d ? m : null
 }
 
+const uniformScale = ({ a, b, c, d }) => {
+  const scale = Math.hypot(a, b)
+  return Math.abs(scale - Math.hypot(c, d)) <= 1e-6 && Math.abs(a * c + b * d) <= 1e-6 ? scale : null
+}
+
+const usesSvgLinearTransform = target => {
+  const expected = target.parentElement.getScreenCTM().multiply(getMatrix(target))
+  const actual = target.getScreenCTM()
+  return ['a', 'b', 'c', 'd'].every(key => Math.abs(expected[key] - actual[key]) <= 1e-6)
+}
+
 // Keep the temporary resize transform out of the stroke without editing SVG
 // attributes. A single width can represent uniform scale, but not skew.
 const previewResizeStroke = (canvas, target) => {
@@ -58,19 +69,39 @@ const previewResizeStroke = (canvas, target) => {
     strokeWidth = convertToNum('stroke-width', widthValue)
   } else return
 
-  const { a, b, c, d } = target.getScreenCTM()
-  const scale = Math.hypot(a, b)
-  if (Math.abs(scale - Math.hypot(c, d)) > 1e-6 || Math.abs(a * c + b * d) > 1e-6) return
+  let scale = uniformScale(target.getScreenCTM())
+  const deferred = scale === null
+  if (deferred) {
+    // A positive, axis-aligned rectangle scale is baked into width/height on
+    // release. Its saved stroke is painted in the parent's coordinate system.
+    if (target.localName !== 'rect' || !target.hasAttribute('transform')) return
+    const list = getTransformList(target)
+    if (list.numberOfItems !== 1) return
+    const m = list.getItem(0).matrix
+    if (m.a <= 0 || m.d <= 0 || m.a === m.d || m.b !== 0 || m.c !== 0) return
+    scale = uniformScale(target.parentElement.getScreenCTM())
+    if (!scale || !usesSvgLinearTransform(target)) return
+  }
   const width = strokeWidth * scale / canvas.getZoom()
   const frame = zoom => ({ vectorEffect: 'non-scaling-stroke', strokeWidth: `${width * zoom}px` })
-  const animation = target.animate(frame(canvas.getZoom()), { fill: 'forwards' })
+  const animate = () => target.animate(frame(canvas.getZoom()), { fill: 'forwards' })
+  let animation = deferred ? null : animate()
   const controller = new AbortController()
   const cancel = () => {
     controller.abort()
-    animation.cancel()
+    animation?.cancel()
     canvas.resizeStroke = null
   }
-  canvas.resizeStroke = { cancel, setZoom: zoom => animation.effect.setKeyframes(frame(zoom)) }
+  canvas.resizeStroke = { cancel, setZoom: zoom => animation?.effect.setKeyframes(frame(zoom)) }
+  if (deferred) {
+    // Don't repaint on grip press. After the first resize, verify that CSS
+    // isn't overriding the SVG transform that will be baked on release.
+    canvas.resizeStroke.onDrag = () => {
+      if (!usesSvgLinearTransform(target)) return cancel()
+      animation = animate()
+      delete canvas.resizeStroke.onDrag
+    }
+  }
   for (const type of ['mouseup', 'touchend', 'touchcancel', 'pointercancel', 'blur']) {
     window.addEventListener(type, cancel, { signal: controller.signal })
   }
@@ -398,6 +429,7 @@ const mouseMoveEvent = (evt) => {
         tlist.replaceItem(translateOrigin, N - 1)
       }
 
+      if (sx !== 1 || sy !== 1) svgCanvas.resizeStroke?.onDrag?.()
       svgCanvas.selectorManager.requestSelector(selected).resize()
       svgCanvas.call('transition', selectedElements)
 

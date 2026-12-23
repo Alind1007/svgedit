@@ -564,6 +564,65 @@ test.describe('Regression issues', () => {
     })
   }
 
+  test('issue 404: preview the committed stroke when a rectangle scale is baked', async ({ page }) => {
+    await setSvgSource(page, `<svg width="640" height="480" xmlns="http://www.w3.org/2000/svg">
+      <g class="layer"><title>Layer 1</title>
+        <rect id="box" transform="matrix(1.2 0 0 1 -40 0)" x="200" y="180" width="100" height="100"
+          fill="none" stroke="black" stroke-width="20"/>
+      </g>
+    </svg>`)
+    const rect = page.locator('#box')
+    await rect.evaluate(el => {
+      const editor = window.svgEditor
+      editor.svgCanvas.setZoom(1.5)
+      editor.updateCanvas(true)
+      editor.svgCanvas.selectOnly([el], true)
+    })
+    const hits = () => rect.evaluate(el => {
+      const { left, top, height } = el.getBoundingClientRect()
+      return [13, 17, 23].map(dx => document.elementsFromPoint(left - dx, top + height / 4).includes(el))
+    })
+    const original = await rect.boundingBox()
+    expect(await hits()).toEqual([true, true, false])
+    await page.locator('#selectorGrip_resize_e').hover()
+    await page.mouse.down()
+    expect(await hits()).toEqual([true, true, false])
+    await page.mouse.move(original.x + original.width + 90, original.y + original.height / 2)
+    expect((await rect.boundingBox()).width).toBeGreaterThan(original.width + 40)
+    expect(await hits()).toEqual([true, false, false])
+    await page.mouse.up()
+    expect(await hits()).toEqual([true, false, false])
+    await expect(rect).not.toHaveAttribute('transform', /.+/)
+    await expect(rect).toHaveCSS('vector-effect', 'none')
+    await expect(rect).toHaveAttribute('stroke-width', '20')
+    await page.evaluate(() => window.svgEditor.svgCanvas.undoMgr.undo())
+    expect((await rect.boundingBox()).width).toBeCloseTo(original.width)
+    expect(await hits()).toEqual([true, true, false])
+  })
+
+  test('issue 404: leave an overriding CSS rectangle transform out of the preview', async ({ page }) => {
+    await setSvgSource(page, `<svg width="640" height="480" xmlns="http://www.w3.org/2000/svg">
+      <g class="layer"><title>Layer 1</title>
+        <rect id="box" transform="scale(1.2 1)" x="200" y="180" width="100" height="100"
+          fill="none" stroke="black" stroke-width="20"/>
+      </g>
+    </svg>`)
+    const rect = page.locator('#box')
+    await rect.evaluate(el => {
+      el.style.transform = 'scale(1.2, 1)'
+      window.svgEditor.svgCanvas.selectOnly([el], true)
+    })
+    const before = await rect.boundingBox()
+    await page.locator('#selectorGrip_resize_e').hover()
+    await page.mouse.down()
+    await page.mouse.move(before.x + before.width + 90, before.y + before.height / 2)
+    // The grip updates the SVG attribute, but CSS still determines the paint.
+    await expect(rect).toHaveAttribute('transform', /translate/)
+    await expect(rect).toHaveCSS('vector-effect', 'none')
+    expect((await rect.boundingBox()).width).toBeCloseTo(before.width)
+    await page.mouse.up()
+  })
+
   test('issue 404: scaled stroke preview tracks zoom and clears on cancellation', async ({ page }) => {
     await setSvgSource(page, `<svg width="640" height="480" xmlns="http://www.w3.org/2000/svg">
       <g class="layer"><title>Layer 1</title>
