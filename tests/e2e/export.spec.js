@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { test, expect } from './fixtures.js'
 import { openMainMenu, setSvgSource, visitAndApproveStorage } from './helpers.js'
 
@@ -32,6 +33,46 @@ test.describe('Export', () => {
       return [4, 12].map(x => Array.from(ctx.getImageData(x, 4, 1, 1).data))
     })
     expect(colors).toEqual([[0, 0, 255, 255], [255, 0, 0, 255]])
+  })
+
+  test('raster export puts formats without transparency on a white background', async ({ page, browserName }) => {
+    const pixels = await page.evaluate(async () => {
+      const canvas = window.svgEditor.svgCanvas
+      canvas.setSvgString(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60">
+        <rect x="20" y="10" width="20" height="40"/>
+        <rect x="40" y="10" width="20" height="40" opacity="0.5"/>
+      </svg>`)
+      const result = {}
+      for (const type of ['PNG', 'WEBP', 'JPEG', 'BMP', 'ICO']) {
+        const { datauri, bloburl } = await canvas.rasterExport(type, 1, '', { avoidEvent: true })
+        URL.revokeObjectURL(bloburl)
+        const image = new Image()
+        image.src = datauri
+        await image.decode()
+        const ctx = document.createElement('canvas').getContext('2d')
+        ctx.drawImage(image, 0, 0)
+        // Outside the shapes, on the opaque one and on the half transparent one
+        result[type] = [5, 30, 50].map(x => Array.from(ctx.getImageData(x, 30, 1, 1).data))
+      }
+      return result
+    })
+    const clear = [0, 0, 0, 0]
+    const white = [255, 255, 255, 255]
+    const black = [0, 0, 0, 255]
+    // Compression and rounding may shift a channel by up to 4
+    const near = pixel => pixel.map(value => expect.closeTo(value, -1))
+    for (const type of ['PNG', 'WEBP']) {
+      expect(pixels[type].slice(0, 2)).toEqual([clear, black])
+      expect(pixels[type][2]).toEqual(near([0, 0, 0, 128]))
+    }
+    for (const type of ['JPEG', 'BMP']) {
+      expect(pixels[type].slice(0, 2)).toEqual([white, black])
+      expect(pixels[type][2]).toEqual(near([128, 128, 128, 255]))
+    }
+    // An icon isn't put on white. Chromium returns a PNG for it and Firefox a BMP.
+    expect(pixels.ICO).toEqual(browserName === 'firefox'
+      ? [black, black, near(black)]
+      : [clear, black, near([0, 0, 0, 128])])
   })
 
   test('export button visible in menu', async ({ page }) => {
@@ -89,5 +130,23 @@ test.describe('Export', () => {
     await page.locator('#tool_export').click()
     // Scope to the export dialog to avoid the storage dialog select (#se-storage-pref) that may also be present.
     await expect(page.locator('#export_box select')).toBeVisible()
+  })
+})
+
+test.describe('PDF export outside Chrome', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0' })
+
+  test('downloads the PDF instead of reporting a blocked popup', async ({ page }) => {
+    await visitAndApproveStorage(page)
+    await openMainMenu(page)
+    await page.locator('#tool_export').click()
+    await page.locator('#export_box select').selectOption('PDF')
+    const download = page.waitForEvent('download')
+    await page.locator('#export_ok').click()
+    const file = await download
+    expect(file.suggestedFilename()).toBe('svg.pdf')
+    const pdf = await readFile(await file.path(), 'latin1')
+    expect(pdf.startsWith('%PDF-')).toBe(true)
+    await expect(page.getByText('Popup window may be blocked by browser')).toHaveCount(0)
   })
 })
