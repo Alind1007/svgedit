@@ -351,3 +351,85 @@ test('a later conversion inherits user coordinates even after its template was n
   })
   expect(result).toEqual(['0.2', '0.4'])
 })
+
+for (const [width, height] of [[123, 46], [46, 123]]) {
+  test(`unlink and the picker preserve a circular highlight on a ${width}×${height} shape`, async ({ page }) => {
+    await visitAndApproveStorage(page)
+    await setSvgSource(page, '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240"><g class="layer"><title>Drawing</title></g></svg>')
+    await page.locator('#main_button').click()
+    const chooser = page.waitForEvent('filechooser')
+    await page.locator('#tool_import').click()
+    await (await chooser).setFiles({
+      name: 'radial.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+        <defs><radialGradient id="light" gradientUnits="userSpaceOnUse" cx="${width / 2}" cy="${height / 2}"
+          r="22" fx="${width / 2 + 5}" fy="${height / 2 - 6}">
+          <stop stop-color="red"/><stop offset="1" stop-color="blue"/>
+        </radialGradient></defs><rect width="${width}" height="${height}" fill="url(#light)"/></svg>`)
+    })
+
+    const instance = page.locator('#svgcontent .layer > use')
+    await expect(instance).toBeVisible()
+    const sample = () => page.evaluate(async () => {
+      const image = new Image()
+      image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(window.svgEditor.svgCanvas.getSvgString())
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = image.height
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(image, 0, 0)
+      // Sample near the off-center focus and along both axes.
+      return [[203, 116], [200, 111], [200, 128], [208, 120]].map(([x, y]) =>
+        Array.from(ctx.getImageData(x, y, 1, 1).data))
+    })
+    const before = await sample()
+    expect(before[0][0]).toBeGreaterThan(230)
+    expect(before[0][3]).toBe(255)
+    const expectSamePaint = async () => {
+      const after = await sample()
+      before.forEach((pixel, i) => pixel.forEach((value, j) => {
+        expect(Math.abs(after[i][j] - value)).toBeLessThanOrEqual(2)
+      }))
+    }
+
+    await instance.click()
+    await page.locator('#tool_unlink_use').click()
+    await expect(instance).toHaveCount(0)
+    await expectSamePaint()
+    await page.locator('#tool_undo').click()
+    await expect(instance).toBeVisible()
+    await expectSamePaint()
+    await page.locator('#tool_redo').click()
+    await expect(instance).toHaveCount(0)
+    await expectSamePaint()
+    await setSvgSource(page, await page.evaluate(() => window.svgEditor.svgCanvas.getSvgString()))
+    await expectSamePaint()
+
+    await page.locator('#svgcontent .layer > rect').click()
+    const picker = page.locator('#fill_color #picker')
+    const preview = page.locator('#fill_color .jGraduate_GradContainer svg radialGradient')
+    const scales = () => preview.evaluate(el => {
+      const m = el.gradientTransform.baseVal.getItem(1).matrix
+      return [m.a, m.d]
+    })
+    await picker.click()
+    const [sx, sy] = await scales()
+    expect(sx).toBeCloseTo(46 / width, 5)
+    expect(sy).toBeCloseTo(46 / height, 5)
+    const accept = page.locator('#fill_color .jGraduate_Ok')
+    await accept.click()
+    await expect(accept).toBeHidden()
+    await expectSamePaint()
+
+    // Editing a negative ellipticity must shorten the axis, not mirror the focus.
+    await picker.click()
+    const ellip = page.locator('#fill_color input[id$="_jGraduate_EllipInput"]')
+    await ellip.fill('-50')
+    await ellip.dispatchEvent('change')
+    expect(await scales()).toEqual([0.5, 1])
+    await page.locator('#fill_color .jGraduate_Cancel').click()
+    await expectSamePaint()
+  })
+}

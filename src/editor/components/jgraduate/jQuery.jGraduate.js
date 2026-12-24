@@ -1101,6 +1101,8 @@ export function jGraduateMethod (elem, options, okCallback, cancelCallback, i18n
       evt.preventDefault()
     })
     sInput.value = data.val
+    // Position the controls without rewriting the actual transform from their rounded values.
+    let initializing = true
     sInput.addEventListener('change', function () {
       const isRad = curType === 'radialGradient'
       let val = Number(this.value)
@@ -1127,11 +1129,11 @@ export function jGraduateMethod (elem, options, okCallback, cancelCallback, i18n
           if (val > 0) {
             scaleY = 1 - (val / 100)
           } else {
-            scaleX = -(val / 100) - 1
+            scaleX = 1 + val / 100
           }
 
           xpos = SLIDERW * ((val + 100) / 2) / 100
-          if (isRad) xform()
+          if (isRad && !initializing) xform()
           break
 
         case 'angle':
@@ -1139,7 +1141,7 @@ export function jGraduateMethod (elem, options, okCallback, cancelCallback, i18n
           xpos = angle / 180
           xpos += 0.5
           xpos *= SLIDERW
-          if (isRad) xform()
+          if (isRad && !initializing) xform()
       }
       if (xpos > SLIDERW) {
         xpos = SLIDERW
@@ -1149,6 +1151,7 @@ export function jGraduateMethod (elem, options, okCallback, cancelCallback, i18n
       handle.style.marginLeft = (xpos - 5) + 'px'
     })
     sInput.dispatchEvent(new Event('change'))
+    initializing = false
   }
 
   const dragSlider = function (evt) {

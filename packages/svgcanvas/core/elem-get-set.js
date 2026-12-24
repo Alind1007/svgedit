@@ -504,6 +504,8 @@ const findDuplicateGradient = (grad) => {
         continue
       }
     } else {
+      // Equal coordinates and stops can still paint different ellipses.
+      if (grad.getAttribute('gradientTransform') !== og.getAttribute('gradientTransform')) continue
       const gradAttrs = {
         r: Number(grad.getAttribute('r')),
         cx: Number(grad.getAttribute('cx')),

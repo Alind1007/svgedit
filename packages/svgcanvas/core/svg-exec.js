@@ -1643,6 +1643,7 @@ const createConvertGradients = canvas => (elem, paintRoot, deferred) => {
 
         // If has transform, convert
         const tlist = getTransformList(grad)
+        const untransformed = !grad.hasAttribute('gradientTransform')
         if (tlist?.numberOfItems > 0) {
           const m = transformListToTransform(tlist).matrix
           const cpt = transformPoint(cx, cy, m)
@@ -1656,11 +1657,31 @@ const createConvertGradients = canvas => (elem, paintRoot, deferred) => {
           grad.removeAttribute('gradientTransform')
         }
 
-        grad.setAttribute('cx', (cx - bb.x) / bb.width)
-        grad.setAttribute('cy', (cy - bb.y) / bb.height)
+        const x = (cx - bb.x) / bb.width
+        const y = (cy - bb.y) / bb.height
+        let span = Math.max(bb.width, bb.height)
+        // The box maps its axes independently. For a single absolute circle
+        // on unlink, undo that stretch about its center; apply the inverse to
+        // the stored focus so an explicit off-center highlight stays put too.
+        if (paintRoot && untransformed && !getHref(grad) && !grad.hasAttribute('fr') && bb.width !== bb.height &&
+          fillStrokeElems.length === 1 &&
+          ['cx', 'cy', 'r', 'fx', 'fy'].every(key => {
+            const v = grad.getAttribute(key)?.trim()
+            return (v === undefined && (key === 'fx' || key === 'fy')) || (v && Number.isFinite(Number(v)))
+          }) && !(indirectPaintRefs ??= getIndirectPaintRefs(canvas, svgContent)).has('#' + grad.id)) {
+          // The radial picker represents an ellipse by shortening one axis.
+          span = Math.min(bb.width, bb.height)
+          const sx = span / bb.width
+          const sy = span / bb.height
+          grad.setAttribute('gradientTransform', `translate(${x * (1 - sx)} ${y * (1 - sy)}) scale(${sx} ${sy})`)
+          fx = cx + (fx - cx) / sx
+          fy = cy + (fy - cy) / sy
+        }
+        grad.setAttribute('cx', x)
+        grad.setAttribute('cy', y)
         grad.setAttribute('fx', (fx - bb.x) / bb.width)
         grad.setAttribute('fy', (fy - bb.y) / bb.height)
-        grad.setAttribute('r', r / Math.max(bb.width, bb.height))
+        grad.setAttribute('r', r / span)
         grad.removeAttribute('gradientUnits')
       }
     }
