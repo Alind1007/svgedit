@@ -32,6 +32,8 @@ for (const transform of [
   'translate(60px, 20px)',
   'translate(60px)',
   'rotate(30deg)',
+  'rotateZ(30deg)',
+  'translate3d(15px, 20px, 0)',
   'translate(80px, 20px) rotate(45deg) scale(1.5)',
   'rotate(0.1turn)',
   'rotate(-0.2rad) translateY(40px)',
@@ -55,8 +57,13 @@ test('a small CSS scale of a large shape is not rounded to zero', async ({ page 
   const source = wrap('<rect y="20" width="100000000" height="50" style="transform: scaleX(0.0000004)"/>')
   await setSvgSource(page, source)
   const saved = await render(page, await save(page))
-  // Browsers draw such a large shape less exactly, but it must not disappear
-  expect(saved.filter((value, i) => i % 4 === 3 && value > 128).length).toBeGreaterThan(500)
+  // Firefox can skip rasterizing even the original 100-million-unit rectangle.
+  const width = await page.evaluate(() => {
+    const saved = new DOMParser().parseFromString(window.svgEditor.svgCanvas.getSvgString(), 'image/svg+xml')
+    const rect = saved.querySelector('rect')
+    return rect.transform.baseVal.consolidate().matrix.a * Number(rect.getAttribute('width'))
+  })
+  expect(width).toBeCloseTo(40, 3)
   expect(countChanged(await render(page, source), saved)).toBeLessThan(10)
 })
 
@@ -72,4 +79,14 @@ test('a CSS transform replaces the attribute and can be edited', async ({ page }
   await expect(page.locator('#percentage')).toHaveAttribute('transform', 'rotate(10)')
   const angle = await page.evaluate(() => window.svgEditor.svgCanvas.getRotationAngle(document.getElementById('group')))
   expect(angle).toBe(30)
+})
+
+test('a non-planar transform does not overwrite an existing transform', async ({ page }) => {
+  await setSvgSource(page, wrap(`
+    <rect id="depth" width="10" height="10" transform="scale(2)" style="transform: translate3d(5px, 10px, 1px)"/>
+    <rect id="tilt" width="10" height="10" transform="scale(2)" style="transform: rotateX(45deg)"/>
+    <rect id="perspective" width="10" height="10" transform="scale(2)" style="transform: perspective(500px)"/>`))
+  for (const id of ['depth', 'tilt', 'perspective']) {
+    await expect(page.locator('#svgcontent #' + id)).toHaveAttribute('transform', 'scale(2)')
+  }
 })

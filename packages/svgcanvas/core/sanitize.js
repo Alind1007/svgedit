@@ -266,8 +266,15 @@ const toTransformAttribute = (value) => {
   if (SVG_TRANSFORM.test(plain)) return plain
   if (!globalThis.DOMMatrix) return null
   try {
-    const { is2D, a, b, c, d, e, f } = new DOMMatrix(value)
-    if (!is2D) return null
+    const matrix = new DOMMatrix(value)
+    // rotateZ and translate3d(x, y, 0) can set is2D to false even when the
+    // matrix is exactly representable by the six SVG coefficients.
+    if (!matrix.is2D && (
+      matrix.m13 !== 0 || matrix.m14 !== 0 || matrix.m23 !== 0 || matrix.m24 !== 0 ||
+      matrix.m31 !== 0 || matrix.m32 !== 0 || matrix.m33 !== 1 || matrix.m34 !== 0 ||
+      matrix.m43 !== 0 || matrix.m44 !== 1
+    )) return null
+    const { a, b, c, d, e, f } = matrix
     // Not rounded, because a small scale can belong to a large shape
     return `matrix(${[a, b, c, d, e, f].join(' ')})`
   } catch {
