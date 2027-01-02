@@ -1,5 +1,8 @@
 # SVG-Edit CHANGES
 
+## Unreleased
+- Fix: ungrouping a transformed group preserves the position and size of children transformed by CSS.
+
 ## 7.6.0
 - Feature: trace a local image into editable SVG paths with a live preview (#1682).
 - Fix: Find and Replace cancels an outdated preview when a new text span splits a match.

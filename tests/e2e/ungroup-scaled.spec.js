@@ -84,3 +84,27 @@ test.describe('Ungrouping scaled shapes', () => {
     })
   }
 })
+
+test('ungroup keeps the parent scale outside a CSS-transformed child', async ({ page }) => {
+  await visitAndApproveStorage(page)
+  await setSvgSource(page, `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200">
+    <style>.shifted { transform: translate(20px, 10px) }</style>
+    <g class="layer"><title>Art</title>
+      <g id="target" transform="scale(2)">
+        <rect class="shifted" x="20" y="20" width="60" height="40" fill="red"/>
+        <circle cx="100" cy="50" r="10"/>
+      </g>
+    </g>
+  </svg>`)
+  const original = await captureDrawing(page, { tolerance: 60, clearSelection: true })
+  await page.evaluate(() => window.svgEditor.svgCanvas.selectOnly([document.getElementById('target')], true))
+  await page.locator('#tool_ungroup').click()
+  await expect(page.locator('#target')).toHaveCount(0)
+  expect(await original.countChanged()).toBe(0)
+  await page.locator('#tool_undo').click()
+  await expect(page.locator('#target')).toHaveCount(1)
+  expect(await original.countChanged()).toBe(0)
+  await page.locator('#tool_redo').click()
+  expect(await original.countChanged()).toBe(0)
+  await original.dispose()
+})

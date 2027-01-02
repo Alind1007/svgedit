@@ -8,6 +8,7 @@
 
 import { removeLabelReferences } from './label-references.js'
 import { NS } from './namespaces.js'
+import { styleSheetMatcher } from './sanitize.js'
 import { selectionRoots } from './draw.js'
 import * as hstry from './history.js'
 import { warn, error } from '../common/logger.js'
@@ -1425,12 +1426,22 @@ const pushGroupProperty = (svgCanvas, g, ungrouping) => {
     pushClip(svgCanvas, g, 'clip-path', batchCmd)
   }
 
-  let linkedIds
+  let linkedIds, isStyled
   for (let i = 0; i < len; i++) {
     const elem = children[i]
 
     if (elem.nodeType !== 1 || isDefinition(elem)) {
       continue
+    }
+
+    // A CSS transform overrides a composed SVG transform on the child.
+    // Keep the parent transform outside it, in its original coordinate system.
+    if (ungrouping && xform && elem.transform && !isNotDrawn(elem)) {
+      isStyled ??= styleSheetMatcher(svgCanvas.getSvgContent())
+      if (elem.style.transform || isStyled(elem, 'transform')) {
+        wrapChild(svgCanvas, elem, batchCmd).setAttribute('transform', xform)
+        continue
+      }
     }
 
     // Preserve the nested SVG viewport instead of flattening its transform
